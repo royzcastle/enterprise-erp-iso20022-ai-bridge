@@ -1,4 +1,4 @@
-"""Canonical SAP ERP (FI-AP / Order-to-Cash) invoice normalizer with strict validation."""
+"""Canonical SAP ERP (FI-AP / Order-to-Cash) invoice normalizer with strict Decimal invariants."""
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Dict
@@ -23,11 +23,12 @@ def normalize_erp_invoice(raw: Dict[str, str]) -> ERPInvoice:
     if len(ccy) != 3:
         raise ValueError(f"Invalid SAP currency: {ccy}")
     try:
-        amt = Decimal(str(raw["WRBTR"]).strip()).quantize(Decimal("0.01"))
+        d = Decimal(str(raw["WRBTR"]).strip())
     except InvalidOperation:
         raise ValueError(f"Invalid SAP amount: {raw['WRBTR']}")
-    if amt <= Decimal("0"):
-        raise ValueError("Invoice amount must be positive")
+    if not d.is_finite() or d <= Decimal("0"):
+        raise ValueError("Invoice amount must be finite and positive")
+    amt = d.quantize(Decimal("0.01"))
     return ERPInvoice(
         erp_doc_no=str(raw["BELNR"]).strip(),
         company_code=str(raw["BUKRS"]).strip(),

@@ -22,26 +22,32 @@ def reconcile_and_triage(
     invoices: List[ERPInvoice],
     statements: List[StatementEntry],
     max_auto_fee_variance: Decimal = Decimal("50.00"),
+    expected_cd: str = "DBIT",
 ) -> List[ReconciliationResult]:
     results: List[ReconciliationResult] = []
-    used_stmt_refs = set()
+    used_stmt_indices = set()
 
     for inv in invoices:
+        best_idx = None
         best_stmt = None
         best_sim = 0.0
-        for st in statements:
-            if st.entry_ref in used_stmt_refs or st.currency != inv.currency:
+        for idx, st in enumerate(statements):
+            if idx in used_stmt_indices or st.currency != inv.currency:
+                continue
+            if st.credit_debit and st.credit_debit != expected_cd:
                 continue
             if st.end_to_end_id == inv.reference_id:
+                best_idx = idx
                 best_stmt = st
                 best_sim = 1.0
                 break
             sim = SequenceMatcher(None, inv.reference_id.lower(), f"{st.end_to_end_id} {st.remittance_info}".lower()).ratio()
             if sim > best_sim:
                 best_sim = sim
+                best_idx = idx
                 best_stmt = st
 
-        if best_stmt is None or best_sim < 0.45:
+        if best_stmt is None or best_idx is None or best_sim < 0.45:
             results.append(
                 ReconciliationResult(
                     inv.erp_doc_no,
@@ -49,12 +55,12 @@ def reconcile_and_triage(
                     "UNMATCHED",
                     inv.amount,
                     0.0,
-                    "No currency-compatible bank statement entry found; route to AP ops queue",
+                    "No direction/currency-compatible bank statement entry found; route to AP ops queue",
                 )
             )
             continue
 
-        used_stmt_refs.add(best_stmt.entry_ref)
+        used_stmt_indices.add(best_idx)
         variance = (inv.amount - best_stmt.amount).quantize(Decimal("0.01"))
         abs_var = abs(variance)
 
